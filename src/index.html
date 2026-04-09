@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>⚡ 電気代10年推移</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      font-family: 'Courier New', monospace;
+    }
+
+    .container {
+      width: 390px;
+      height: 693px;
+      background: #000;
+      border: 1px solid #00bfff22;
+      position: relative;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 10px 12px;
+      gap: 6px;
+    }
+
+    /* Moving scanline */
+    .container::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 25%;
+      background: linear-gradient(transparent, rgba(0,191,255,0.025), transparent);
+      animation: scanline 5s linear infinite;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    /* CRT scanlines overlay */
+    .container::after {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.12) 2px,
+        rgba(0,0,0,0.12) 4px
+      );
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    @keyframes scanline {
+      0% { transform: translateY(-100%); }
+      100% { transform: translateY(500%); }
+    }
+
+    @keyframes screenFlash {
+      0%   { box-shadow: inset 0 0 0 rgba(255,0,64,0); }
+      15%  { box-shadow: inset 0 0 120px rgba(255,0,64,0.9); }
+      35%  { box-shadow: inset 0 0 60px rgba(255,0,64,0.3); }
+      60%  { box-shadow: inset 0 0 100px rgba(255,0,64,0.7); }
+      100% { box-shadow: inset 0 0 40px rgba(255,0,64,0.1); }
+    }
+
+    .container.flash {
+      animation: screenFlash 0.7s ease;
+    }
+
+    /* ─── HUD Title ─── */
+    .hud-title {
+      text-align: center;
+      font-size: 17px;
+      font-weight: bold;
+      color: #00bfff;
+      filter: drop-shadow(0 0 6px #00bfff);
+      letter-spacing: 2px;
+      padding: 3px 0 5px;
+      border-bottom: 1px solid #00bfff33;
+      flex-shrink: 0;
+    }
+
+    /* ─── Stats Row ─── */
+    .hud-stats {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 6px 14px;
+      background: #00bfff08;
+      border: 1px solid #00bfff22;
+      flex-shrink: 0;
+    }
+
+    .stat-block { display: flex; flex-direction: column; }
+    .stat-label { font-size: 10px; color: #555; letter-spacing: 1px; margin-bottom: 2px; }
+
+    #yearDisplay {
+      font-size: 36px;
+      font-weight: bold;
+      color: #fff;
+      filter: drop-shadow(0 0 5px #fff);
+      line-height: 1;
+    }
+
+    #indexDisplay {
+      font-size: 36px;
+      font-weight: bold;
+      color: #00bfff;
+      filter: drop-shadow(0 0 8px #00bfff);
+      line-height: 1;
+      text-align: right;
+    }
+
+    /* ─── Warning HUD ─── */
+    .warning-hud {
+      display: none;
+      padding: 5px 10px;
+      border: 1px solid #ff0040;
+      background: #ff004018;
+      color: #ff0040;
+      font-size: 13px;
+      font-weight: bold;
+      text-align: center;
+      filter: drop-shadow(0 0 6px #ff0040);
+      flex-shrink: 0;
+    }
+
+    .warning-hud.visible {
+      display: block;
+      animation: warningPulse 1.2s ease infinite;
+    }
+
+    @keyframes warningPulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.55; }
+    }
+
+    /* ─── Legend ─── */
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 20px;
+      flex-shrink: 0;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 15px;
+    }
+
+    .legend-line-solid {
+      width: 28px;
+      height: 3px;
+      background: #00bfff;
+      filter: drop-shadow(0 0 4px #00bfff);
+    }
+
+    .legend-line-dashed {
+      width: 28px;
+      height: 0;
+      border-bottom: 2.5px dashed #00ff88;
+    }
+
+    /* ─── Chart ─── */
+    .chart-wrapper {
+      flex: 1;
+      position: relative;
+      min-height: 0;
+    }
+
+    #chart {
+      width: 100% !important;
+      height: 100% !important;
+      transition: filter 0.4s ease;
+    }
+
+    /* ─── Chart Overlays ─── */
+    .chart-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.5s ease;
+      z-index: 3;
+      gap: 6px;
+    }
+
+    .chart-overlay.visible { opacity: 1; }
+
+    /* Intro */
+    .intro-label {
+      font-size: 13px;
+      color: #888;
+      letter-spacing: 2px;
+    }
+
+    .intro-main {
+      font-size: 26px;
+      font-weight: bold;
+      color: #00bfff;
+      filter: drop-shadow(0 0 10px #00bfff) drop-shadow(0 0 22px #00bfff66);
+      letter-spacing: 2px;
+      animation: introPulse 1.4s ease infinite;
+    }
+
+    @keyframes introPulse {
+      0%, 100% { filter: drop-shadow(0 0 8px #00bfff) drop-shadow(0 0 18px #00bfff55); }
+      50%       { filter: drop-shadow(0 0 14px #00bfff) drop-shadow(0 0 30px #00bfff99); }
+    }
+
+    /* Outro */
+    .outro-label {
+      font-size: 13px;
+      color: #888;
+      letter-spacing: 2px;
+    }
+
+    .outro-big {
+      font-size: 56px;
+      font-weight: bold;
+      color: #ff0040;
+      line-height: 1;
+      filter: drop-shadow(0 0 12px #ff0040) drop-shadow(0 0 28px #ff004066);
+      animation: outroPulse 1.6s ease infinite;
+    }
+
+    @keyframes outroPulse {
+      0%, 100% { filter: drop-shadow(0 0 10px #ff0040) drop-shadow(0 0 24px #ff004055); }
+      50%       { filter: drop-shadow(0 0 18px #ff0040) drop-shadow(0 0 40px #ff004099); }
+    }
+
+    .outro-divider {
+      width: 80px;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, #ff004066, transparent);
+      margin: 2px 0;
+    }
+
+    .outro-wage {
+      font-size: 14px;
+      color: #00ff88;
+      filter: drop-shadow(0 0 6px #00ff88);
+      letter-spacing: 1px;
+    }
+
+    /* ─── Comparison Bars ─── */
+    .comparison {
+      background: #050505;
+      border: 1px solid #1a1a1a;
+      padding: 7px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+
+    .comparison-title {
+      font-size: 9px;
+      color: #444;
+      text-align: center;
+      letter-spacing: 2px;
+      margin-bottom: 2px;
+    }
+
+    .bar-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .bar-label {
+      width: 56px;
+      font-size: 11px;
+      color: #888;
+      flex-shrink: 0;
+    }
+
+    .bar-track {
+      flex: 1;
+      height: 18px;
+      background: #0d0d0d;
+      border: 1px solid #222;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      transition: width 0.4s ease;
+      position: relative;
+    }
+
+    .bar-fill.elec {
+      background: linear-gradient(90deg, #00bfff 0%, #ffd700 40%, #ff0040 100%);
+    }
+
+    .bar-fill.wage {
+      background: #00ff88;
+      opacity: 0.8;
+    }
+
+    .bar-pct {
+      position: absolute;
+      right: 5px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 10px;
+      font-weight: bold;
+    }
+
+    .bar-pct.elec-pct { color: #ff6060; }
+    .bar-pct.wage-pct { color: #00ff88; }
+
+    /* ─── Controls ─── */
+    .controls {
+      display: flex;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 7px 0;
+      background: transparent;
+      border: 1px solid #2a2a2a;
+      color: #555;
+      font-family: 'Courier New', monospace;
+      font-size: 11px;
+      cursor: pointer;
+      letter-spacing: 1px;
+      transition: all 0.2s;
+    }
+
+    .btn:hover  { border-color: #00bfff; color: #00bfff; }
+    .btn.active { border-color: #00bfff66; color: #00bfff; background: #00bfff10; }
+    .btn.replay:hover { border-color: #ffd700; color: #ffd700; }
+  </style>
+</head>
+<body>
+<div class="container" id="container">
+
+  <div class="hud-title">⚡ ELECTRICITY PRICE INDEX</div>
+
+  <div class="hud-stats">
+    <div class="stat-block">
+      <div class="stat-label">YEAR</div>
+      <div id="yearDisplay">2014</div>
+    </div>
+    <div class="stat-block">
+      <div class="stat-label" style="text-align:right">INDEX (2020=100)</div>
+      <div id="indexDisplay">99.3</div>
+    </div>
+  </div>
+
+  <div class="warning-hud" id="warningHud">⚠️ PRICE SURGE DETECTED</div>
+
+  <div class="legend">
+    <div class="legend-item">
+      <div class="legend-line-solid"></div>
+      <span style="color:#00bfff">⚡ 電気代</span>
+    </div>
+    <div class="legend-item">
+      <div class="legend-line-dashed"></div>
+      <span style="color:#00ff88">💰 賃金</span>
+    </div>
+  </div>
+
+  <div class="chart-wrapper">
+    <canvas id="chart"></canvas>
+
+    <!-- Intro overlay -->
+    <div class="chart-overlay" id="introOverlay">
+      <div class="intro-label">この10年で</div>
+      <div class="intro-main">電気代は…</div>
+    </div>
+
+    <!-- Outro overlay -->
+    <div class="chart-overlay" id="outroOverlay">
+      <div class="outro-label">10年で電気代は</div>
+      <div class="outro-big">+43.8%</div>
+      <div class="outro-divider"></div>
+      <div class="outro-wage">賃金はたった +4.5%</div>
+    </div>
+  </div>
+
+  <div class="comparison">
+    <div class="comparison-title">▌ 2020年比 変化率 ▌</div>
+    <div class="bar-row">
+      <span class="bar-label">💰 賃金</span>
+      <div class="bar-track">
+        <div class="bar-fill wage" id="wageBar"></div>
+        <span class="bar-pct wage-pct" id="wagePct">+0.0%</span>
+      </div>
+    </div>
+    <div class="bar-row">
+      <span class="bar-label">⚡ 電気代</span>
+      <div class="bar-track">
+        <div class="bar-fill elec" id="elecBar"></div>
+        <span class="bar-pct elec-pct" id="elecPct">+0.0%</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="btn active" id="btnAnnual" onclick="setMode('annual')">ANNUAL</button>
+    <button class="btn" id="btnMonthly" onclick="setMode('monthly')">MONTHLY</button>
+    <button class="btn replay" onclick="replay()">↺ REPLAY</button>
+  </div>
+
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+//  DATA
+// ═══════════════════════════════════════════════
+
+const ANNUAL = [
+  { year: 2014, elec: 99.3,  wage: 96.5 },
+  { year: 2015, elec: 97.2,  wage: 97.0 },
+  { year: 2016, elec: 93.8,  wage: 97.5 },
+  { year: 2017, elec: 95.4,  wage: 98.0 },
+  { year: 2018, elec: 97.8,  wage: 99.0 },
+  { year: 2019, elec: 99.3,  wage: 99.8 },
+  { year: 2020, elec: 100.0, wage: 100.0 },
+  { year: 2021, elec: 102.4, wage: 101.0 },
+  { year: 2022, elec: 117.4, wage: 102.0 },
+  { year: 2023, elec: 138.5, wage: 103.5 },
+  { year: 2024, elec: 143.8, wage: 104.5 },
+];
+
+// Seasonal monthly offsets (Jan–Dec, sum≈0)
+const SEASONAL = [2.2, 1.8, 0.8, -0.5, -1.2, -0.3, 1.5, 2.5, 0.6, -0.8, 0.2, 1.8];
+
+function generateMonthly() {
+  const data = [];
+  for (let yi = 0; yi < ANNUAL.length - 1; yi++) {
+    const a0 = ANNUAL[yi], a1 = ANNUAL[yi + 1];
+    for (let m = 0; m < 12; m++) {
+      const t = (m + 0.5) / 12;
+      const elecBase = a0.elec + (a1.elec - a0.elec) * t;
+      const wageBase = a0.wage + (a1.wage - a0.wage) * t;
+      const scale = elecBase > 110 ? 2.0 : 0.7;
+      data.push({
+        label: `${a0.year}/${String(m + 1).padStart(2, '0')}`,
+        elec: +(elecBase + SEASONAL[m] * scale).toFixed(1),
+        wage: +wageBase.toFixed(1),
+        year: a0.year,
+        month: m + 1,
+      });
+    }
+  }
+  // 2024 monthly
+  const last = ANNUAL[ANNUAL.length - 1];
+  for (let m = 0; m < 12; m++) {
+    data.push({
+      label: `${last.year}/${String(m + 1).padStart(2, '0')}`,
+      elec: +(last.elec + SEASONAL[m] * 2.2).toFixed(1),
+      wage: +(last.wage).toFixed(1),
+      year: last.year,
+      month: m + 1,
+    });
+  }
+  return data;
+}
+
+const MONTHLY = generateMonthly();
+
+// ═══════════════════════════════════════════════
+//  CHART
+// ═══════════════════════════════════════════════
+
+function colorForValue(v) {
+  if (v > 115) return '#ff0040';
+  if (v > 101) return '#ffd700';
+  return '#00bfff';
+}
+
+const canvas = document.getElementById('chart');
+const chart = new Chart(canvas.getContext('2d'), {
+  type: 'line',
+  data: {
+    labels: [],
+    datasets: [
+      {
+        label: '⚡ 電気代',
+        data: [],
+        borderWidth: 2.5,
+        tension: 0.35,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        fill: false,
+        borderColor: '#00bfff',
+        segment: {
+          borderColor: ctx => colorForValue(ctx.p1.parsed.y),
+        },
+      },
+      {
+        label: '💰 賃金',
+        data: [],
+        borderColor: '#00ff88',
+        borderWidth: 1.5,
+        borderDash: [7, 5],
+        tension: 0.3,
+        pointRadius: 0,
+        fill: false,
+      },
+    ],
+  },
+  options: {
+    animation: false,
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: 'nearest', intersect: false },
+    scales: {
+      x: {
+        grid: { color: '#ffffff0a' },
+        border: { color: '#2a2a2a' },
+        ticks: {
+          color: '#666',
+          font: { size: 11, family: 'Courier New' },
+          maxRotation: 0,
+          maxTicksLimit: 11,
+          autoSkip: true,
+        },
+      },
+      y: {
+        min: 85,
+        max: 155,
+        grid: {
+          color: ctx => ctx.tick.value === 100 ? '#00bfff22' : '#ffffff07',
+          lineWidth: ctx => ctx.tick.value === 100 ? 1.5 : 1,
+        },
+        border: { color: '#2a2a2a', dash: [2, 4] },
+        ticks: {
+          color: '#666',
+          font: { size: 12, family: 'Courier New' },
+          stepSize: 10,
+          callback: v => v === 100 ? '100←' : v,
+        },
+      },
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#000000dd',
+        titleColor: '#00bfff',
+        bodyColor: '#ccc',
+        borderColor: '#00bfff33',
+        borderWidth: 1,
+        titleFont: { family: 'Courier New', size: 10 },
+        bodyFont: { family: 'Courier New', size: 10 },
+      },
+    },
+  },
+});
+
+// ═══════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════
+
+let mode = 'annual';
+let timer = null;
+let step = 0;
+let prevIndex = 99.3;
+let prevYear = 2014;
+let lastWarnYear = 0;
+
+const WARNINGS = {
+  2022: '⚠️ PRICE SURGE DETECTED',
+  2023: '🔴 CRITICAL INCREASE — RECORD PRICES',
+  2024: '💀 HISTORICAL HIGH — +43.8% FROM 2020',
+};
+
+// ═══════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════
+
+function animateNumber(el, from, to, duration, fmt) {
+  const start = performance.now();
+  function tick(now) {
+    const t = Math.min((now - start) / duration, 1);
+    const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    el.textContent = fmt(from + (to - from) * ease);
+    if (t < 1) requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+function triggerFlash() {
+  const c = document.getElementById('container');
+  c.classList.remove('flash');
+  void c.offsetWidth;
+  c.classList.add('flash');
+  c.addEventListener('animationend', () => c.classList.remove('flash'), { once: true });
+}
+
+function showWarning(year) {
+  const hud = document.getElementById('warningHud');
+  hud.textContent = WARNINGS[year];
+  hud.classList.add('visible');
+  triggerFlash();
+  if (year < 2024) setTimeout(() => hud.classList.remove('visible'), 2800);
+}
+
+function updateHUD(item, isMonthly) {
+  const yearEl = document.getElementById('yearDisplay');
+  const indexEl = document.getElementById('indexDisplay');
+
+  if (!isMonthly) {
+    animateNumber(yearEl, prevYear, item.year, 250, v => String(Math.round(v)));
+    animateNumber(indexEl, prevIndex, item.elec, 280, v => v.toFixed(1));
+    prevYear = item.year;
+  } else {
+    yearEl.textContent = item.label;
+    indexEl.textContent = item.elec.toFixed(1);
+  }
+
+  const color = colorForValue(item.elec);
+  indexEl.style.color = color;
+  indexEl.style.filter = `drop-shadow(0 0 8px ${color})`;
+
+  prevIndex = item.elec;
+
+  // Comparison bars (max scale = 50%)
+  const elecPct = ((item.elec - 100) / 100 * 100);
+  const wagePct = ((item.wage - 100) / 100 * 100);
+  const maxScale = 50;
+
+  document.getElementById('elecBar').style.width = Math.max(0, elecPct / maxScale * 100) + '%';
+  document.getElementById('wageBar').style.width = Math.max(0, wagePct / maxScale * 100) + '%';
+  document.getElementById('elecPct').textContent = `${elecPct >= 0 ? '+' : ''}${elecPct.toFixed(1)}%`;
+  document.getElementById('wagePct').textContent = `${wagePct >= 0 ? '+' : ''}${wagePct.toFixed(1)}%`;
+}
+
+function pulseChartGlow(color) {
+  canvas.style.filter = `drop-shadow(0 0 14px ${color})`;
+  setTimeout(() => { canvas.style.filter = `drop-shadow(0 0 5px ${color}88)`; }, 600);
+}
+
+// ═══════════════════════════════════════════════
+//  ANIMATION
+// ═══════════════════════════════════════════════
+
+function startAnimation() {
+  if (timer) clearInterval(timer);
+
+  const isMonthly = mode === 'monthly';
+  const dataset = isMonthly ? MONTHLY : ANNUAL;
+  const interval = isMonthly ? 75 : 720;
+  const n = dataset.length;
+
+  // Fixed x-axis: set ALL labels upfront.
+  // Chart.js maps data[i] → labels[i]; extra labels show as empty ticks.
+  chart.data.labels = dataset.map(d => isMonthly ? d.label : String(d.year));
+
+  // Start with empty data arrays — grow via push() so Chart.js detects changes
+  chart.data.datasets[0].data = [];
+  chart.data.datasets[1].data = [];
+
+  document.getElementById('warningHud').classList.remove('visible');
+  document.getElementById('outroOverlay').classList.remove('visible');
+
+  // Show intro overlay, then fade it out after 1.8s
+  const introEl = document.getElementById('introOverlay');
+  introEl.classList.add('visible');
+  setTimeout(() => introEl.classList.remove('visible'), 1800);
+
+  lastWarnYear = 0;
+  prevIndex = dataset[0].elec;
+  prevYear  = dataset[0].year;
+
+  // Helper: assign a new pointRadius array each time (avoid mutation-detection issue)
+  function setLeadingDot(len, hasMore) {
+    const r = new Array(len).fill(0);
+    const c = new Array(len).fill('transparent');
+    if (hasMore && len > 0) {
+      r[len - 1] = 5;
+      c[len - 1] = colorForValue(dataset[len - 1].elec);
+    }
+    chart.data.datasets[0].pointRadius           = r;
+    chart.data.datasets[0].pointBackgroundColor  = c;
+  }
+
+  // Pre-fill step 0 so the line already has a visible start point
+  chart.data.datasets[0].data.push(dataset[0].elec);
+  chart.data.datasets[1].data.push(dataset[0].wage);
+  setLeadingDot(1, true);
+  chart.update('none');
+  updateHUD(dataset[0], isMonthly);
+  step = 1;
+
+  timer = setInterval(() => {
+    if (step >= n) {
+      clearInterval(timer);
+      setLeadingDot(n, false); // remove trailing dot
+      chart.update('none');
+      pulseChartGlow('#ff0040');
+      // Show outro overlay after a short pause
+      setTimeout(() => {
+        document.getElementById('outroOverlay').classList.add('visible');
+      }, 400);
+      return;
+    }
+
+    const item = dataset[step];
+
+    chart.data.datasets[0].data.push(item.elec);
+    chart.data.datasets[1].data.push(item.wage);
+    setLeadingDot(step + 1, step < n - 1);
+    chart.update('none');
+
+    updateHUD(item, isMonthly);
+
+    if (item.year >= 2022 && item.year !== lastWarnYear) {
+      lastWarnYear = item.year;
+      showWarning(item.year);
+    }
+
+    step++;
+  }, interval);
+}
+
+function setMode(newMode) {
+  mode = newMode;
+  document.getElementById('btnAnnual').classList.toggle('active', mode === 'annual');
+  document.getElementById('btnMonthly').classList.toggle('active', mode === 'monthly');
+  startAnimation();
+}
+
+function replay() {
+  startAnimation();
+}
+
+// ─── Boot ───
+startAnimation();
+</script>
+</body>
+</html>
